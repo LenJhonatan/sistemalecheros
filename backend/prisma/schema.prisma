@@ -1,0 +1,198 @@
+// CAMWEB - Modelo de datos (PostgreSQL + Prisma)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Rol {
+  SUPER_ADMIN // Gerente General: administra empresas y la marca global
+  ADMIN       // Administrador de una empresa
+  CONDUCTOR   // Usuario asignado a un camión
+}
+
+enum TipoAdelanto {
+  FIJO
+  VARIABLE
+}
+
+/// Configuración global de la plataforma (una sola fila, id = 1)
+model ConfiguracionGlobal {
+  id             Int      @id @default(1)
+  nombreMarca    String   @default("CAMWEB")
+  logo           String?  @db.Text
+  colorPrimario  String   @default("#246b38")
+  tituloFlota    String   @default("FLOTA DE VEHÍCULOS")
+  tituloAdmin    String   @default("ADMINISTRADOR")
+  tituloGerente  String   @default("GERENTE GENERAL")
+  updatedAt      DateTime @updatedAt
+}
+
+model Empresa {
+  id            String       @id @default(uuid())
+  nombre        String
+  titulo        String       @default("CAMWEB") // Título usado en encabezados y recibos
+  logo          String?      @db.Text
+  colorPrimario String       @default("#246b38")
+  activa        Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  usuarios      Usuario[]
+  vehiculos     Vehiculo[]
+  clientes      Cliente[]
+  proveedores   Proveedor[]
+}
+
+model Usuario {
+  id           String    @id @default(uuid())
+  username     String    @unique
+  passwordHash String
+  nombre       String
+  rol          Rol
+  activo       Boolean   @default(true)
+  tokenVersion Int       @default(0)
+  ultimoAcceso DateTime?
+  intentosFallidos Int   @default(0)
+  bloqueadoHasta DateTime?
+  empresaId    String?
+  empresa      Empresa?  @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  vehiculoId   String?   @unique
+  vehiculo     Vehiculo? @relation(fields: [vehiculoId], references: [id], onDelete: SetNull)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  auditorias   Auditoria[]
+
+  @@index([empresaId])
+}
+
+model Vehiculo {
+  id         String     @id @default(uuid())
+  empresaId  String
+  empresa    Empresa    @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  placa      String
+  chofer     String
+  ayudante1  String?
+  ayudante2  String?
+  ruta       String
+  activo     Boolean    @default(true)
+  eliminadoEn DateTime?
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  conductor  Usuario?
+  clientes   Cliente[]
+  descargas  Descarga[]
+
+  @@index([empresaId])
+}
+
+model Cliente {
+  id           String       @id @default(uuid())
+  empresaId    String
+  empresa      Empresa      @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  vehiculoId   String
+  vehiculo     Vehiculo     @relation(fields: [vehiculoId], references: [id], onDelete: Cascade)
+  nombre       String
+  dni          String?      @db.VarChar(12) // Documento para el portal de consulta del productor
+  precio       Decimal      @db.Decimal(10, 2)
+  ordenRuta    Int          @default(0)
+  fechaRegistro DateTime    @default(now())
+  fechaRetiro  DateTime?    // Cliente archivado: se conserva para recibos y reportes
+  updatedAt    DateTime     @updatedAt
+  producciones Produccion[]
+  adelantos    Adelanto[]
+
+  @@index([empresaId])
+  @@index([vehiculoId])
+  @@index([dni])
+}
+
+/// Litros entregados por un cliente en un día
+model Produccion {
+  id             String   @id @default(uuid())
+  clienteId      String
+  cliente        Cliente  @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  fecha          DateTime @db.Date
+  litros         Decimal  @db.Decimal(10, 2)
+  registradoPor  String?
+  updatedAt      DateTime @updatedAt
+  createdAt      DateTime @default(now())
+
+  @@unique([clienteId, fecha])
+  @@index([fecha])
+}
+
+/// Punto de descarga (comprador de la leche)
+model Proveedor {
+  id          String     @id @default(uuid())
+  empresaId   String
+  empresa     Empresa    @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  nombre      String
+  precio      Decimal    @db.Decimal(10, 2)
+  eliminadoEn DateTime?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  descargas   Descarga[]
+
+  @@index([empresaId])
+}
+
+/// Litros descargados por un camión en un proveedor en un día
+model Descarga {
+  id          String    @id @default(uuid())
+  proveedorId String
+  proveedor   Proveedor @relation(fields: [proveedorId], references: [id], onDelete: Cascade)
+  vehiculoId  String
+  vehiculo    Vehiculo  @relation(fields: [vehiculoId], references: [id], onDelete: Cascade)
+  fecha       DateTime  @db.Date
+  litros      Decimal   @db.Decimal(10, 2)
+  registradoPor String?
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([proveedorId, vehiculoId, fecha])
+  @@index([fecha])
+}
+
+model Adelanto {
+  id         String       @id @default(uuid())
+  clienteId  String
+  cliente    Cliente      @relation(fields: [clienteId], references: [id], onDelete: Cascade)
+  monto      Decimal      @db.Decimal(10, 2)
+  tipo       TipoAdelanto
+  quincenas  Int?         // Solo para tipo FIJO
+  fecha      DateTime     @default(now())
+  pagado     Boolean      @default(false)
+  fechaPago  DateTime?
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+  descuentos Descuento[]
+
+  @@index([clienteId])
+}
+
+model Descuento {
+  id         String   @id @default(uuid())
+  adelantoId String
+  adelanto   Adelanto @relation(fields: [adelantoId], references: [id], onDelete: Cascade)
+  monto      Decimal  @db.Decimal(10, 2)
+  fecha      DateTime @default(now())
+  createdAt  DateTime @default(now())
+
+  @@index([adelantoId])
+}
+
+model Auditoria {
+  id        String   @id @default(uuid())
+  usuarioId String?
+  usuario   Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+  empresaId String?
+  accion    String
+  detalle   String?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([empresaId, createdAt])
+}

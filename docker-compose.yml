@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: camweb-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: camweb
+      POSTGRES_PASSWORD: camweb_dev_2026
+      POSTGRES_DB: camweb
+    ports:
+      - "5433:5432"
+    volumes:
+      - camweb_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U camweb -d camweb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  camweb_pgdata:
